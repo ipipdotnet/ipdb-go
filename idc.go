@@ -3,7 +3,6 @@ package ipdb
 import (
 	"reflect"
 	"time"
-	"os"
 )
 
 type IDCInfo struct {
@@ -16,7 +15,7 @@ type IDCInfo struct {
 }
 
 type IDC struct {
-	reader *reader
+	reader atomicReader
 }
 
 func NewIDC(name string) (*IDC, error) {
@@ -26,58 +25,35 @@ func NewIDC(name string) (*IDC, error) {
 		return nil, e
 	}
 
-	return &IDC{
-		reader: r,
-	}, nil
+	db := &IDC{}
+	db.reader.store(r)
+	return db, nil
 }
 
 func (db *IDC) Reload(name string) error {
-
-	_, err := os.Stat(name)
-	if err != nil {
-		return err
-	}
-
-	reader, err := newReader(name, &IDCInfo{})
-	if err != nil {
-		return err
-	}
-
-	db.reader = reader
-
-	return nil
+	return db.reader.reload(name, &IDCInfo{})
 }
 
 func (db *IDC) Find(addr, language string) ([]string, error) {
-	return db.reader.find1(addr, language)
+	return db.reader.load().find1(addr, language)
 }
 
 func (db *IDC) FindMap(addr, language string) (map[string]string, error) {
-
-	data, err := db.reader.find1(addr, language)
-	if err != nil {
-		return nil, err
-	}
-	info := make(map[string]string, len(db.reader.meta.Fields))
-	for k, v := range data {
-		info[db.reader.meta.Fields[k]] = v
-	}
-
-	return info, nil
+	return db.reader.load().FindMap(addr, language)
 }
 
 func (db *IDC) FindInfo(addr, language string) (*IDCInfo, error) {
-
-	data, err := db.reader.FindMap(addr, language)
+	r := db.reader.load()
+	data, err := r.FindMap(addr, language)
 	if err != nil {
 		return nil, err
 	}
 
 	info := &IDCInfo{}
+	sv := reflect.ValueOf(info).Elem()
 
 	for k, v := range data {
-		sv := reflect.ValueOf(info).Elem()
-		sfv := sv.FieldByName(db.reader.refType[k])
+		sfv := sv.FieldByName(r.refType[k])
 
 		if !sfv.IsValid() {
 			continue
@@ -97,21 +73,21 @@ func (db *IDC) FindInfo(addr, language string) (*IDCInfo, error) {
 }
 
 func (db *IDC) IsIPv4() bool {
-	return db.reader.IsIPv4Support()
+	return db.reader.load().IsIPv4Support()
 }
 
 func (db *IDC) IsIPv6() bool {
-	return db.reader.IsIPv6Support()
+	return db.reader.load().IsIPv6Support()
 }
 
 func (db *IDC) Languages() []string {
-	return db.reader.Languages()
+	return db.reader.load().Languages()
 }
 
 func (db *IDC) Fields() []string {
-	return db.reader.meta.Fields
+	return db.reader.load().Fields()
 }
 
 func (db *IDC) BuildTime() time.Time {
-	return db.reader.Build()
+	return db.reader.load().Build()
 }

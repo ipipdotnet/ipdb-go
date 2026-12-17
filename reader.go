@@ -4,13 +4,13 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
-	"io/ioutil"
 	"net"
 	"os"
 	"reflect"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
-	"unsafe"
 )
 
 const IPv4 = 0x01
@@ -52,30 +52,50 @@ type reader struct {
 	refType map[string]string
 }
 
+type atomicReader struct {
+	ptr      atomic.Pointer[reader]
+	reloadMu sync.Mutex
+}
+
+func (ar *atomicReader) load() *reader {
+	return ar.ptr.Load()
+}
+
+func (ar *atomicReader) store(r *reader) {
+	ar.ptr.Store(r)
+}
+
+func (ar *atomicReader) reload(name string, obj interface{}) error {
+	ar.reloadMu.Lock()
+	defer ar.reloadMu.Unlock()
+
+	r, err := newReader(name, obj)
+	if err != nil {
+		return err
+	}
+	ar.ptr.Store(r)
+	return nil
+}
+
 func newReader(name string, obj interface{}) (*reader, error) {
-	var err error
-	var fileInfo os.FileInfo
-	fileInfo, err = os.Stat(name)
+	body, err := os.ReadFile(name)
 	if err != nil {
 		return nil, err
 	}
-	fileSize := int(fileInfo.Size())
-	if fileSize < 4 {
+	if len(body) < 4 {
 		return nil, ErrFileSize
 	}
-	body, err := ioutil.ReadFile(name)
-	if err != nil {
-		return nil, ErrReadFull
-	}
 
-	return initBytes(body, fileSize, obj)
+	return initBytes(body, len(body), obj)
 }
 
 func newReaderFromBytes(body []byte, obj interface{}) (*reader, error) {
 	if len(body) < 4 {
 		return nil, ErrFileSize
 	}
-	return initBytes(body, len(body), obj)
+	copied := make([]byte, len(body))
+	copy(copied, body)
+	return initBytes(copied, len(copied), obj)
 }
 
 func initBytes(body []byte, fileSize int, obj interface{}) (*reader, error) {
@@ -192,8 +212,7 @@ func (db *reader) find1(addr, language string) ([]string, error) {
 		return nil, err
 	}
 
-	str := (*string)(unsafe.Pointer(&body))
-	tmp := strings.Split(*str, "\t")
+	tmp := strings.Split(string(body), "\t")
 
 	if (off + len(db.meta.Fields)) > len(tmp) {
 		return nil, ErrDatabaseError
@@ -265,4 +284,10 @@ func (db *reader) Languages() []string {
 		ls = append(ls, k)
 	}
 	return ls
+}
+
+func (db *reader) Fields() []string {
+	fs := make([]string, len(db.meta.Fields))
+	copy(fs, db.meta.Fields)
+	return fs
 }

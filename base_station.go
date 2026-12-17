@@ -3,7 +3,6 @@ package ipdb
 import (
 	"reflect"
 	"time"
-	"os"
 )
 
 type BaseStationInfo struct {
@@ -16,7 +15,7 @@ type BaseStationInfo struct {
 }
 
 type BaseStation struct {
-	reader *reader
+	reader atomicReader
 }
 
 func NewBaseStation(name string) (*BaseStation, error) {
@@ -26,58 +25,35 @@ func NewBaseStation(name string) (*BaseStation, error) {
 		return nil, e
 	}
 
-	return &BaseStation{
-		reader: r,
-	}, nil
+	db := &BaseStation{}
+	db.reader.store(r)
+	return db, nil
 }
 
 func (db *BaseStation) Reload(name string) error {
-
-	_, err := os.Stat(name)
-	if err != nil {
-		return err
-	}
-
-	reader, err := newReader(name, &BaseStationInfo{})
-	if err != nil {
-		return err
-	}
-
-	db.reader = reader
-
-	return nil
+	return db.reader.reload(name, &BaseStationInfo{})
 }
 
 func (db *BaseStation) Find(addr, language string) ([]string, error) {
-	return db.reader.find1(addr, language)
+	return db.reader.load().find1(addr, language)
 }
 
 func (db *BaseStation) FindMap(addr, language string) (map[string]string, error) {
-
-	data, err := db.reader.find1(addr, language)
-	if err != nil {
-		return nil, err
-	}
-	info := make(map[string]string, len(db.reader.meta.Fields))
-	for k, v := range data {
-		info[db.reader.meta.Fields[k]] = v
-	}
-
-	return info, nil
+	return db.reader.load().FindMap(addr, language)
 }
 
 func (db *BaseStation) FindInfo(addr, language string) (*BaseStationInfo, error) {
-
-	data, err := db.reader.FindMap(addr, language)
+	r := db.reader.load()
+	data, err := r.FindMap(addr, language)
 	if err != nil {
 		return nil, err
 	}
 
 	info := &BaseStationInfo{}
+	sv := reflect.ValueOf(info).Elem()
 
 	for k, v := range data {
-		sv := reflect.ValueOf(info).Elem()
-		sfv := sv.FieldByName(db.reader.refType[k])
+		sfv := sv.FieldByName(r.refType[k])
 
 		if !sfv.IsValid() {
 			continue
@@ -97,21 +73,21 @@ func (db *BaseStation) FindInfo(addr, language string) (*BaseStationInfo, error)
 }
 
 func (db *BaseStation) IsIPv4() bool {
-	return db.reader.IsIPv4Support()
+	return db.reader.load().IsIPv4Support()
 }
 
 func (db *BaseStation) IsIPv6() bool {
-	return db.reader.IsIPv6Support()
+	return db.reader.load().IsIPv6Support()
 }
 
 func (db *BaseStation) Languages() []string {
-	return db.reader.Languages()
+	return db.reader.load().Languages()
 }
 
 func (db *BaseStation) Fields() []string {
-	return db.reader.meta.Fields
+	return db.reader.load().Fields()
 }
 
 func (db *BaseStation) BuildTime() time.Time {
-	return db.reader.Build()
+	return db.reader.load().Build()
 }

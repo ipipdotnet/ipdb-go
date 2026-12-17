@@ -3,7 +3,6 @@ package ipdb
 import (
 	"reflect"
 	"time"
-	"os"
 )
 
 type DistrictInfo struct {
@@ -18,7 +17,7 @@ type DistrictInfo struct {
 }
 
 type District struct {
-	reader *reader
+	reader atomicReader
 }
 
 func NewDistrict(name string) (*District, error) {
@@ -28,58 +27,35 @@ func NewDistrict(name string) (*District, error) {
 		return nil, e
 	}
 
-	return &District{
-		reader: r,
-	}, nil
+	db := &District{}
+	db.reader.store(r)
+	return db, nil
 }
 
 func (db *District) Reload(name string) error {
-
-	_, err := os.Stat(name)
-	if err != nil {
-		return err
-	}
-
-	reader, err := newReader(name, &DistrictInfo{})
-	if err != nil {
-		return err
-	}
-
-	db.reader = reader
-
-	return nil
+	return db.reader.reload(name, &DistrictInfo{})
 }
 
 func (db *District) Find(addr, language string) ([]string, error) {
-	return db.reader.find1(addr, language)
+	return db.reader.load().find1(addr, language)
 }
 
 func (db *District) FindMap(addr, language string) (map[string]string, error) {
-
-	data, err := db.reader.find1(addr, language)
-	if err != nil {
-		return nil, err
-	}
-	info := make(map[string]string, len(db.reader.meta.Fields))
-	for k, v := range data {
-		info[db.reader.meta.Fields[k]] = v
-	}
-
-	return info, nil
+	return db.reader.load().FindMap(addr, language)
 }
 
 func (db *District) FindInfo(addr, language string) (*DistrictInfo, error) {
-
-	data, err := db.reader.FindMap(addr, language)
+	r := db.reader.load()
+	data, err := r.FindMap(addr, language)
 	if err != nil {
 		return nil, err
 	}
 
 	info := &DistrictInfo{}
+	sv := reflect.ValueOf(info).Elem()
 
 	for k, v := range data {
-		sv := reflect.ValueOf(info).Elem()
-		sfv := sv.FieldByName(db.reader.refType[k])
+		sfv := sv.FieldByName(r.refType[k])
 
 		if !sfv.IsValid() {
 			continue
@@ -99,21 +75,21 @@ func (db *District) FindInfo(addr, language string) (*DistrictInfo, error) {
 }
 
 func (db *District) IsIPv4() bool {
-	return db.reader.IsIPv4Support()
+	return db.reader.load().IsIPv4Support()
 }
 
 func (db *District) IsIPv6() bool {
-	return db.reader.IsIPv6Support()
+	return db.reader.load().IsIPv6Support()
 }
 
 func (db *District) Languages() []string {
-	return db.reader.Languages()
+	return db.reader.load().Languages()
 }
 
 func (db *District) Fields() []string {
-	return db.reader.meta.Fields
+	return db.reader.load().Fields()
 }
 
 func (db *District) BuildTime() time.Time {
-	return db.reader.Build()
+	return db.reader.load().Build()
 }

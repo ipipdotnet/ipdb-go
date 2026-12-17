@@ -17,7 +17,7 @@ type RiskV2Info struct {
 }
 
 type Risk struct {
-	reader *reader
+	reader atomicReader
 }
 
 func NewRisk(fn string) (*Risk, error) {
@@ -25,13 +25,19 @@ func NewRisk(fn string) (*Risk, error) {
 	if e != nil {
 		return nil, e
 	}
-	return &Risk{reader: r}, nil
+	db := &Risk{}
+	db.reader.store(r)
+	return db, nil
+}
+
+func (r *Risk) Reload(fn string) error {
+	return r.reader.reload(fn, &RiskInfo{})
 }
 
 func (r *Risk) FindInfo(addr string) (*RiskInfo, error) {
 	info := &RiskInfo{}
 
-	m, e := r.reader.FindMap(addr, "CN")
+	m, e := r.reader.load().FindMap(addr, "CN")
 	if e != nil {
 		return info, e
 	}
@@ -50,7 +56,7 @@ func (r *Risk) FindInfo(addr string) (*RiskInfo, error) {
 }
 
 func (r *Risk) FindV2Info(addr string) (*RiskV2Info, error) {
-	m, e := r.reader.FindMap(addr, "CN")
+	m, e := r.reader.load().FindMap(addr, "CN")
 	if e != nil {
 		return nil, e
 	}
