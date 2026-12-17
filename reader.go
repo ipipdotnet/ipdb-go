@@ -213,7 +213,7 @@ func (db *reader) search(ip net.IP, bitCount int) (int, error) {
 	}
 
 	for i := 0; i < bitCount; i++ {
-		if node > db.nodeCount {
+		if node >= db.nodeCount {
 			break
 		}
 
