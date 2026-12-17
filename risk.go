@@ -8,6 +8,14 @@ type RiskInfo struct {
 	CountryCode string
 }
 
+type RiskV2Info struct {
+	CountryCode string `json:"country_code"`
+	FirstSeen   string `json:"first_seen"`
+	LastSeen    string `json:"last_seen"`
+	RiskType    string `json:"risk_type"`
+	RiskScore   int    `json:"risk_score"`
+}
+
 type Risk struct {
 	reader *reader
 }
@@ -36,6 +44,36 @@ func (r *Risk) FindInfo(addr string) (*RiskInfo, error) {
 	}
 	if v, ok := m["country_code"]; ok {
 		info.CountryCode = v
+	}
+
+	return info, nil
+}
+
+func (r *Risk) FindV2Info(addr string) (*RiskV2Info, error) {
+	m, e := r.reader.FindMap(addr, "CN")
+	if e != nil {
+		return nil, e
+	}
+
+	info := &RiskV2Info{}
+	if v, ok := m["country_code"]; ok {
+		info.CountryCode = v
+	}
+	if v, ok := m["first_seen"]; ok {
+		info.FirstSeen = v
+	}
+	if v, ok := m["last_seen"]; ok {
+		info.LastSeen = v
+	}
+	if v, ok := m["risk_type"]; ok {
+		info.RiskType = v
+	}
+	if v, ok := m["risk_score"]; ok && v != "" {
+		score, err := strconv.Atoi(v)
+		if err != nil {
+			return nil, err
+		}
+		info.RiskScore = score
 	}
 
 	return info, nil
